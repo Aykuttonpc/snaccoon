@@ -8,7 +8,7 @@
     "userInterfaceStyle": "light",
     "backgroundColor": "#120A3C",
     "ios": {
-      "bundleIdentifier": "com.snaccoon.app",
+      "bundleIdentifier": "com.oopsgames.snaccoon",
       "supportsTablet": false,
       "config": {
         "usesNonExemptEncryption": false
@@ -49,7 +49,7 @@
       }
     },
     "android": {
-      "package": "com.snaccoon.app",
+      "package": "com.oopsgames.snaccoon",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon-front.png",
         "backgroundColor": "#5B1FD6"
@@ -99,7 +99,8 @@
         }
       ],
       "./plugins/no-push",
-      "expo-notifications"
+      "expo-notifications",
+      "expo-iap"
     ]
   }
 }

@@ -32,9 +32,6 @@ export function Btn({ label, onPress, color = '#16C95F', small, icon, style, nam
 export const Coin = ({ size = 20 }: { size?: number }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24"><Circle cx={12} cy={12} r={10} fill="#FFC21A" stroke={INK} strokeWidth={2} /><Path d="M12 6l1.8 3.8 4.2.5-3.1 2.8.8 4.1-3.7-2-3.7 2 .8-4.1-3.1-2.8 4.2-.5z" fill="#FFF3B0" /></Svg>
 );
-export const Film = ({ size = 20, color = '#fff' }: { size?: number; color?: string }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24"><Rect x={2} y={4} width={20} height={16} rx={4} fill={color} stroke={INK} strokeWidth={2} /><Path d="M10 8.500l6 3.5-6 3.500z" fill={INK} /></Svg>
-);
 export const Speaker = ({ on, size = 24 }: { on: boolean; size?: number }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24"><Path d="M3 9v6h4l6 5V4L7 9z" fill="#fff" />{on ? <Path d="M16 8q3 4 0 8M19 5q5 7 0 14" stroke="#fff" strokeWidth={2.2} fill="none" strokeLinecap="round" /> : <Path d="M16 9l5 6M21 9l-5 6" stroke="#fff" strokeWidth={2.4} strokeLinecap="round" />}</Svg>
 );

@@ -7,7 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, AppState, Easing, Platform, Pressable, Share, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AdBreak, SHOP_H, SaleBox, ShopSheet, type Sale } from './src/Shop';
+import { SHOP_H, SaleBox, ShopSheet, type Sale } from './src/Shop';
 import { AskNudge, Book, DailyCard, DailyResult, MixReveal, TaskRow, Toast, Todo } from './src/Extras';
 import { dayOf, giftOf, medalOf, shareText, specialOf, visit } from './src/daily';
 import { SHAPES, STEP, bankOf, newDrop, seeded, stepDrop, stock, type Drop, type Happening, type Snack } from './src/drop';
@@ -16,11 +16,13 @@ import { drew, due, newPace, shouldWait } from './src/pace';
 import { plan } from './src/nudge';
 import { MIXES, POWERS, TOP, infoOf, offer, openPowers, type Mix, type Power, type PowerInfo } from './src/powers';
 import type { Suit } from './src/raccoon';
-import { ALL, COSTUMES, SKIP, VIDEO_COINS, buy, give, newSave, owns, readSave, type Costume, type Save } from './src/save';
+import { ALL, buy, give, newSave, owns, readSave, type Costume, type Save } from './src/save';
+import { costumeOf, grant, skuOf } from './src/store';
+import { useTill } from './src/useTill';
 import { play, playPop, setSound, startSound } from './src/sound';
 import { askNudges, setNudges } from './src/remind';
 import { newTally, note, payOf, progress, sayOf, type Tally } from './src/tasks';
-import { Btn, Coin, CoonFace, Film, Flame, HOT, INK, NATIVE, Outlined, Pops, PowerPicture, SUN, Speaker, font, type PopsRef } from './src/ui';
+import { Btn, Coin, CoonFace, Flame, HOT, INK, NATIVE, Outlined, Pops, PowerPicture, SUN, Speaker, font, type PopsRef } from './src/ui';
 import { makeWorld, type World } from './src/world';
 
 const WEB_FONTS: Record<string, number> = Platform.OS === 'web' ? { Bungee_400Regular } : {};
@@ -95,7 +97,7 @@ function Play() {
   const [shop, setShop] = useState<Suit | null>(null);
   const [book, setBook] = useState(false);
   const [sale, setSale] = useState<Sale | null>(null);
-  const [ad, setAd] = useState<{ reward: string; then: () => void } | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [mixes, setMixes] = useState<{ id: Mix; fresh: boolean }[]>([]);
   const [picked, setPicked] = useState<Power>('split');
   const [todo, setTodo] = useState(false);
@@ -108,12 +110,20 @@ function Play() {
   const go = (p: Phase) => { g.current.phase = p; setPhase(p); };
   const later = (sec: number, then: () => void) => { g.current.wait = sec; g.current.then = then; };
   const say = (text: string) => setShout({ text, id: Date.now() });
-  const reward = (text: string, then: () => void) => { if (purse.current.skip || purse.current.all) then(); else setAd({ reward: text, then }); };
-  const sell = (name: string, usd: string, what: string, then: () => void) => setSale({ name, usd, what, give: () => { setSale(null); then(); play('goal'); buzz('good'); world.party(120); } });
+  const till = useTill(loaded, async (sku, asked) => {
+    const s = grant(purse.current, sku), id = costumeOf(sku), worn = asked && id ? give(s, id) : s;
+    if (worn !== purse.current) keep(worn);
+    // keep() swallows a failed write; the receipt may only be finished once the goods are really saved.
+    await AsyncStorage.setItem(SAVE_KEY, JSON.stringify(purse.current));
+    if (!asked) return;
+    if (id) { world.dress(id); setShop((on) => on && id); }
+    setSale(null); play('goal'); buzz('good'); world.party(120);
+  });
+  const sell = (sku: string, name: string, usd: string, what: string) => { play('tick', 0.7); till.hush(); setSale({ sku, name, usd, what }); };
 
   useEffect(() => {
     startSound();
-    AsyncStorage.getItem(SAVE_KEY).then((t) => { const s = readSave(t); purse.current = s; setSave(s); world.dress(s.suit); if (s.nudge === 'on') remind(s); }).catch(() => {});
+    AsyncStorage.getItem(SAVE_KEY).then((t) => { const s = readSave(t); purse.current = s; setSave(s); world.dress(s.suit); if (s.nudge === 'on') remind(s); setLoaded(true); }).catch(() => {});
     AsyncStorage.getItem(SOUND_KEY).then((v) => { if (v === 'off') { setSoundOn(false); setSound(false); } }).catch(() => {});
     const back = AppState.addEventListener('change', (to) => { if (to === 'active') setToday(dayOf(new Date())); });
     return () => back.remove();
@@ -259,13 +269,13 @@ function Play() {
     world.update(dt, slow, now.snacks, now.phase === 'drop' ? now.drop : null, now.run.levels);
   };
 
-  const openShop = () => { play('pick'); world.dress(purse.current.suit); setShop(purse.current.suit); };
+  const openShop = () => { play('pick'); till.look(); world.dress(purse.current.suit); setShop(purse.current.suit); };
   const closeShop = () => { world.dress(purse.current.suit); setShop(null); };
   const wear = (s: Save, id: Suit) => { keep(s); world.dress(id); play('goal'); buzz('good'); world.party(100); };
   const take = (c: Costume) => {
     const s = purse.current;
     if (owns(s, c.id)) { keep({ ...s, suit: c.id }); world.dress(c.id); play('pick'); return; }
-    if (c.price && 'usd' in c.price) { sell(c.name, c.price.usd, 'Yours forever.', () => { keep(give(purse.current, c.id)); world.dress(c.id); }); return; }
+    if (c.price && 'usd' in c.price) { sell(skuOf(c.id), c.name, c.price.usd, 'Yours forever.'); return; }
     const next = buy(s, c.id);
     if (next) wear(next, c.id);
   };
@@ -361,7 +371,7 @@ function Play() {
             </View>
           )}
           {!end.fresh && !end.more && save.tasks.map((t) => <TaskRow key={t.k} task={t} />)}
-          {end.more && <Btn dark label="ONE MORE DROP" color={SUN} icon={<Film size={26} />} onPress={() => reward('+1 drop', () => { again(g.current.run); setEnd(null); ready(); })} style={s.wide} />}
+          {end.more && <Btn dark label="ONE MORE DROP" color={SUN} onPress={() => { again(g.current.run); setEnd(null); ready(); }} style={s.wide} />}
           {end.day !== null && <Btn dark label="SHARE" color={SUN} onPress={share} style={s.wide} />}
           <Btn label={end.day === null ? 'PLAY AGAIN' : 'PLAY MORE'} onPress={() => start()} style={s.wide} />
           <View style={s.pair}>
@@ -399,13 +409,10 @@ function Play() {
       {phase === 'home' && !shop && !book && !todo && save.runs > 0 && save.nudge === 'new' && <AskNudge day={today} onYes={() => answer(true)} onNo={() => answer(false)} />}
       {toasts[0] && phase !== 'drop' && <Toast key={toasts[0].id} text={sayOf(toasts[0].k)} pay={payOf(toasts[0].k)} top={inset.top + 8} />}
       {shop && (
-        <ShopSheet save={save} tried={shop} bottom={inset.bottom} onTry={(id) => { play('tick', 0.7); setShop(id); world.dress(id); }} onTake={take}
-          onVideo={() => reward(`+${VIDEO_COINS} coins`, () => { keep({ ...purse.current, coins: purse.current.coins + VIDEO_COINS }); play('goal'); })}
-          onAll={() => sell(ALL.name, ALL.usd, ALL.what, () => keep({ ...purse.current, all: true, suits: COSTUMES.map((c) => c.id) }))}
-          onSkip={() => sell(SKIP.name, SKIP.usd, SKIP.what, () => keep({ ...purse.current, skip: true }))} />
+        <ShopSheet save={save} till={till} tried={shop} bottom={inset.bottom} onTry={(id) => { play('tick', 0.7); setShop(id); world.dress(id); }} onTake={take}
+          onAll={() => sell(ALL.sku, ALL.name, ALL.usd, ALL.what)} />
       )}
-      {sale && <SaleBox sale={sale} onNo={() => setSale(null)} />}
-      {ad && <AdBreak reward={ad.reward} onDone={() => { setAd(null); ad.then(); }} />}
+      {sale && <SaleBox sale={sale} till={till} onNo={() => setSale(null)} />}
     </View>
   );
 }

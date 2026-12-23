@@ -1,4 +1,4 @@
-appId: com.snaccoon.app
+appId: com.oopsgames.snaccoon
 ---
 - launchApp
 - extendedWaitUntil: { visible: "PLAY", timeout: 90000 }
