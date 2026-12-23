@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAN_W, H, MOST, W, aimLine, sizeOf, type Drop, type Happening, type Kind, type Snack } from './drop.ts';
+import { CAN_W, H, MOST, W, aimLine, sizeOf, type Drop, type Happening, type Kind, type Snack, type Twist } from './drop.ts';
 import type { Levels } from './powers.ts';
 import { raccoonShape, type Suit } from './raccoon.ts';
 import { Shape, crowd, glossy } from './shape.ts';
@@ -133,7 +133,7 @@ export function makeWorld() {
     },
     /** Shows the raccoon in front of the machine, for the first screen and the shop. */
     show(on: boolean) { homeGoal = on ? 1 : 0; },
-    aim(snacks: Snack[], levels: Levels, angle: number | null) { line = angle === null ? [] : aimLine(snacks, levels, angle); lean = angle ?? 0; },
+    aim(snacks: Snack[], levels: Levels, angle: number | null, twist?: Twist) { line = angle === null ? [] : aimLine(snacks, levels, angle, twist); lean = angle ?? 0; },
     party(n = 160) { flash = 1; dance = 2.5; for (let i = 0; i < 6; i++) burst((i - 2.5) * 1.5, 4 + (i % 3) * 3, PARTY, n / 6, 9, 5, 0.22); },
     happen(e: Happening) {
       if (e.is === 'pop') {

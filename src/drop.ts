@@ -12,7 +12,7 @@ export type Happening =
   | { is: 'boom' | 'split' | 'can' | 'button' | 'floor' | 'gold' | 'back' | 'sweep'; x: number; y: number }
   | { is: 'zap'; x: number; y: number; tx: number; ty: number };
 export type Drop = {
-  snacks: Snack[]; coons: Coon[]; levels: Levels; points: number; mult: number; chain: number; t: number; can: number; springs: number;
+  snacks: Snack[]; coons: Coon[]; levels: Levels; points: number; mult: number; chain: number; t: number; can: number; springs: number; pull: number; again: boolean;
   news: Happening[]; over: boolean; next: number; rand: () => number;
 };
 
@@ -42,7 +42,10 @@ const SHELVES: ((row: number, col: number, across: number) => [number, number] |
 ];
 export const SHAPES = SHELVES.length;
 
-export function stock(shape: number, rand: () => number): Snack[] {
+/** What a day's twist changes about the machine. `most` is the snack that fills two thirds of the shelves. */
+export type Twist = { most?: Exclude<Kind, 'button'>; pull?: number; buttons?: number };
+
+export function stock(shape: number, rand: () => number, twist: Twist = {}): Snack[] {
   const out: Snack[] = [], at = SHELVES[shape % SHAPES];
   for (let row = 0; row < 8; row++) {
     const n = row % 2 ? 6 : 7;
@@ -50,7 +53,7 @@ export function stock(shape: number, rand: () => number): Snack[] {
       const p = at(row, col, n);
       if (!p) continue;
       const k = rand();
-      const kind: Kind = k < 0.045 ? 'gold' : k < 0.3 ? 'soda' : k < 0.54 ? 'chips' : k < 0.77 ? 'candy' : 'donut';
+      const kind: Kind = twist.most && rand() < (twist.most === 'gold' ? 0.3 : 0.65) ? twist.most : k < 0.045 ? 'gold' : k < 0.3 ? 'soda' : k < 0.54 ? 'chips' : k < 0.77 ? 'candy' : 'donut';
       out.push({ x: p[0], y: p[1], r: 0.4, kind, on: true, back: 0, fuse: 0, hit: 0 });
     }
   }
@@ -59,6 +62,7 @@ export function stock(shape: number, rand: () => number): Snack[] {
     const s = out[Math.min(out.length - 1, low + Math.floor(rand() * (high - low)))];
     s.kind = 'button'; s.r = 0.47;
   }
+  for (let i = 3; i < (twist.buttons ?? 3); i++) { const s = out[8 + Math.floor(rand() * (out.length - 8))]; s.kind = 'button'; s.r = 0.47; }
   return out;
 }
 
@@ -67,10 +71,10 @@ const coon = (d: { next: number; levels: Levels }, x: number, y: number, vx: num
   ({ id: d.next++, x, y, vx, vy, angle: 0, spin: -vx * 0.7, pops: 0, floors: d.levels.rubber ?? 0, squash: 0 });
 
 /** `aim` is the angle away from straight down, positive to the right. */
-export function newDrop(snacks: Snack[], levels: Levels, aim: number, seed: number): Drop {
-  const d: Drop = { snacks, coons: [], levels, points: 0, mult: 1, chain: 0, t: 0, can: 0, springs: 2, news: [], over: false, next: 0, rand: seeded(seed) };
+export function newDrop(snacks: Snack[], levels: Levels, aim: number, seed: number, twist: Twist = {}): Drop {
+  const d: Drop = { snacks, coons: [], levels, points: 0, mult: 1, chain: 0, t: 0, can: 0, springs: levels.castle ? 5 : 2, pull: PULL * (twist.pull ?? 1), again: !!levels.crew, news: [], over: false, next: 0, rand: seeded(seed) };
   d.coons.push(coon(d, 0, H, Math.sin(aim) * SPEED, -Math.cos(aim) * SPEED));
-  for (let i = 0; i < (levels.cousin ?? 0); i++) {
+  for (let i = 0; i < (levels.cousin ?? 0) + (levels.kids ? 3 : 0); i++) {
     const a = aim + (i % 2 ? 1 : -1) * (0.3 + 0.22 * Math.floor(i / 2));
     d.coons.push(coon(d, 0, H, Math.sin(a) * SPEED * 0.92, -Math.cos(a) * SPEED * 0.92));
   }
@@ -84,13 +88,21 @@ function eat(d: Drop, s: Snack) {
   const l = d.levels, has = (p: Power) => l[p] ?? 0;
   s.on = false; s.fuse = 0;
   d.chain++;
-  const worth = Math.round(WORTH[s.kind] * (1 + 0.6 * has('chonk')) * (1 + Math.floor(d.chain / 10)));
+  const gold = s.kind === 'gold' || (s.kind === 'candy' && !!l.karat);
+  const worth = Math.round((gold ? WORTH.gold : WORTH[s.kind]) * (1 + 0.6 * has('chonk')) * (1 + Math.floor(d.chain / 10)));
   d.points += worth;
   d.news.push({ is: 'pop', x: s.x, y: s.y, kind: s.kind, worth, chain: d.chain });
-  if (s.kind === 'gold') d.mult += 2;
+  if (gold) d.mult += 2;
   if (s.kind === 'candy') d.mult += 2 * has('candy');
   if (has('chain') && d.chain % 10 === 0) d.mult *= 1 + 0.15 * has('chain');
-  if (s.kind === 'soda' && has('soda')) {
+  if (s.kind === 'soda' && l.refill) d.mult += 1;
+  if (l.crash && d.chain % 15 === 0) d.mult += 6;
+  if (l.buffet && d.chain % 15 === 0 && d.t < 7) for (const o of d.snacks.filter((x) => !x.on && !x.back && x !== s).slice(-8)) o.back = 0.3;
+  if (l.hole && d.chain === 25) {
+    d.news.push({ is: 'boom', x: 0, y: H / 2 });
+    for (const o of near(d, 0, 0, 99)) o.fuse = 0.1 + Math.hypot(o.x, o.y - H / 2) * 0.05;
+  }
+  if ((s.kind === 'soda' && has('soda')) || (s.kind === 'chips' && l.cracker) || (s.kind === 'donut' && l.fudge)) {
     d.news.push({ is: 'boom', x: s.x, y: s.y });
     // A short fuse lets the eye follow one blast setting off the next.
     for (const o of near(d, s.x, s.y, 1.25 + 0.3 * has('soda'))) o.fuse = o.fuse || 0.09;
@@ -99,11 +111,13 @@ function eat(d: Drop, s: Snack) {
     const list = near(d, s.x, s.y, 2.6).filter((o) => !o.fuse).sort((a, b) => Math.hypot(a.x - s.x, a.y - s.y) - Math.hypot(b.x - s.x, b.y - s.y));
     for (const o of list.slice(0, has('chips') + 1)) o.fuse = 0.4;
   }
-  if (has('zap') && d.chain % zapEvery(has('zap')) === 0) {
+  const bolts = (has('zap') && d.chain % zapEvery(has('zap')) === 0 ? has('zap') + 2 + (l.tesla ? 2 : 0) : 0) + (s.kind === 'chips' && l.circuit ? 1 : 0);
+  if (bolts) {
     const list = near(d, 0, 0, 99).filter((o) => !o.fuse);
-    for (let i = 0; i < has('zap') + 2 && list.length; i++) {
+    for (let i = 0; i < bolts && list.length; i++) {
       const o = list.splice(Math.floor(d.rand() * list.length), 1)[0];
       o.fuse = 0.12;
+      if (l.rush && d.rand() < 0.4) o.kind = 'gold';
       d.news.push({ is: 'zap', x: s.x, y: s.y, tx: o.x, ty: o.y });
     }
   }
@@ -111,7 +125,7 @@ function eat(d: Drop, s: Snack) {
     const list = near(d, 0, 0, 99).filter((o) => o.kind !== 'gold');
     if (list.length) { const o = list[Math.floor(d.rand() * list.length)]; o.kind = 'gold'; d.news.push({ is: 'gold', x: o.x, y: o.y }); }
   }
-  if (has('restock') && d.t < 7 && d.rand() < 0.3 + 0.14 * has('restock')) s.back = 0.8;
+  if (d.t < 7 && ((s.kind === 'soda' && l.refill) || (has('restock') && d.rand() < 0.3 + 0.14 * has('restock')))) s.back = 0.8;
 }
 
 /** The raccoon leaves the snack along the line between them, always with some life left in it. */
@@ -138,15 +152,16 @@ export function stepDrop(d: Drop) {
   const late = d.t > LONGEST;
   for (let i = d.coons.length - 1; i >= 0; i--) {
     const c = d.coons[i];
-    c.vy -= PULL * dt * (late ? 2 : 1);
+    c.vy -= d.pull * dt * (late ? 2 : 1);
     c.x += c.vx * dt; c.y += c.vy * dt; c.angle += c.spin * dt; c.squash = Math.max(0, c.squash - dt * 5);
     if (Math.abs(c.x) > W - size) { c.x = Math.sign(c.x) * (W - size); c.vx *= -0.85; c.spin = -c.vx * 0.9; }
     if (c.y > H + 0.4 && c.vy > 0) c.vy *= -0.5;
     for (const s of d.snacks) {
       if (!s.on) continue;
       const dx = s.x - c.x, dy = s.y - c.y, reach = s.r + size, far = dx * dx + dy * dy;
-      if (magnet && s.kind !== 'button' && far < (1.25 + 0.35 * magnet) ** 2 && far > reach * reach) {
-        const k = (dt * (2.2 + magnet)) / Math.sqrt(far);
+      const pulls = l.treasure && s.kind === 'gold' ? 20 : magnet && 1.25 + 0.35 * magnet;
+      if (pulls && s.kind !== 'button' && far < pulls ** 2 && far > reach * reach) {
+        const k = (dt * (2.2 + (magnet || 3))) / Math.sqrt(far);
         s.x -= dx * k; s.y -= dy * k;
       }
       if (far >= reach * reach || late) continue;
@@ -156,14 +171,18 @@ export function stepDrop(d: Drop) {
         continue;
       }
       bounce(c, s, reach, 0.5, 3.4);
+      if (s.kind === 'soda' && l.rocket) { c.vy = Math.max(c.vy, 11); d.mult += 2; }
       eat(d, s);
       c.pops++;
       if (l.split && c.pops >= splitAt(l.split) && d.coons.length < MOST) {
         c.pops = 0;
-        const twin = coon(d, c.x, c.y, -c.vx || 3, Math.max(c.vy, 4));
-        twin.floors = c.floors;
         c.vy = Math.max(c.vy, 4);
-        d.coons.push(twin);
+        for (let n = 0; n < (l.reunion ? 2 : 1) && d.coons.length < MOST; n++) {
+          const twin = coon(d, c.x, c.y, n ? 0 : -c.vx || 3, c.vy + n * 3);
+          twin.floors = c.floors;
+          d.coons.push(twin);
+        }
+        if (l.tornado) d.mult += 2;
         d.news.push({ is: 'split', x: c.x, y: c.y });
       }
     }
@@ -175,7 +194,13 @@ export function stepDrop(d: Drop) {
     } else if (c.y < size && c.vy < 0 && c.floors > 0 && !late) {
       c.floors--; c.vy = 16; c.squash = 1;
       d.news.push({ is: 'floor', x: c.x, y: 0.1 });
+      if (l.flop) for (const o of near(d, c.x, 0, 3.9)) o.fuse = o.fuse || 0.08;
     } else if (c.y < -1.6) d.coons.splice(i, 1);
+  }
+  if (!d.coons.length && d.again && !late) {
+    d.again = false;
+    d.coons.push(coon(d, 0, H, (d.rand() - 0.5) * 6, -SPEED));
+    d.news.push({ is: 'split', x: 0, y: H - 0.5 });
   }
   // An empty machine fills up again, or a strong raccoon would run out of things to hit.
   if (d.coons.length && d.t < 7.5 && !d.snacks.some((s) => s.kind !== 'button' && (s.on || s.back > 0))) {
@@ -189,11 +214,11 @@ export function stepDrop(d: Drop) {
 export const bankOf = (d: Drop) => Math.round(d.points * d.mult);
 
 /** The dotted line: the way to the first snack and a little of the bounce after it. */
-export function aimLine(snacks: Snack[], levels: Levels, aim: number): { x: number; y: number }[] {
+export function aimLine(snacks: Snack[], levels: Levels, aim: number, twist: Twist = {}): { x: number; y: number }[] {
   const c = coon({ next: 0, levels }, 0, H, Math.sin(aim) * SPEED, -Math.cos(aim) * SPEED), size = sizeOf(levels), out: { x: number; y: number }[] = [];
   let after = -1;
   for (let i = 0; i < 240 && after !== 0; i++) {
-    c.vy -= PULL * STEP; c.x += c.vx * STEP; c.y += c.vy * STEP;
+    c.vy -= PULL * (twist.pull ?? 1) * STEP; c.x += c.vx * STEP; c.y += c.vy * STEP;
     if (Math.abs(c.x) > W - size) { c.x = Math.sign(c.x) * (W - size); c.vx *= -0.85; }
     if (after > 0) after--;
     else for (const s of snacks) if (s.on && Math.hypot(s.x - c.x, s.y - c.y) < s.r + size) {

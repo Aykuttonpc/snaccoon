@@ -19,6 +19,11 @@ appId: com.snaccoon.app
 - takeScreenshot: 4-count
 - launchApp: { stopApp: true }
 - extendedWaitUntil: { visible: "SHOP", timeout: 90000 }
+- tapOn: "TO-DO"
+- extendedWaitUntil: { visible: "REMINDERS", timeout: 30000 }
+- takeScreenshot: 7-todo
+- tapOn: "GOT IT"
+- extendedWaitUntil: { visible: "SHOP", timeout: 30000 }
 - tapOn: "SHOP"
 - extendedWaitUntil: { visible: "Land Shark", timeout: 30000 }
 - tapOn: "Land Shark"

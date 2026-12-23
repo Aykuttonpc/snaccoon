@@ -5,17 +5,22 @@ import { useFonts } from 'expo-font';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
+import { Animated, AppState, Easing, Platform, Pressable, Share, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AdBreak, SHOP_H, SaleBox, ShopSheet, type Sale } from './src/Shop';
-import { SHAPES, STEP, bankOf, newDrop, stepDrop, stock, type Drop, type Happening, type Snack } from './src/drop';
-import { LAST, again, bank, coinsOf, goalOf, grow, newRun, short, type After, type Run } from './src/night';
+import { AskNudge, Book, DailyCard, DailyResult, MixReveal, TaskRow, Toast, Todo } from './src/Extras';
+import { dayOf, giftOf, medalOf, shareText, specialOf, visit } from './src/daily';
+import { SHAPES, STEP, bankOf, newDrop, seeded, stepDrop, stock, type Drop, type Happening, type Snack } from './src/drop';
+import { LAST, again, bank, coinsOf, goalOf, grow, newRun, short, wantOf, type After, type Run } from './src/night';
 import { drew, due, newPace, shouldWait } from './src/pace';
-import { OPEN_AT_START, POWERS, TOP, infoOf, offer, openPowers, type Power, type PowerInfo } from './src/powers';
+import { plan } from './src/nudge';
+import { MIXES, POWERS, TOP, infoOf, offer, openPowers, type Mix, type Power, type PowerInfo } from './src/powers';
 import type { Suit } from './src/raccoon';
 import { ALL, COSTUMES, SKIP, VIDEO_COINS, buy, give, newSave, owns, readSave, type Costume, type Save } from './src/save';
 import { play, playPop, setSound, startSound } from './src/sound';
-import { Btn, Coin, CoonFace, Film, HOT, INK, NATIVE, Outlined, Pops, PowerPicture, SUN, Speaker, font, type PopsRef } from './src/ui';
+import { askNudges, setNudges } from './src/remind';
+import { newTally, note, payOf, progress, sayOf, type Tally } from './src/tasks';
+import { Btn, Coin, CoonFace, Film, Flame, HOT, INK, NATIVE, Outlined, Pops, PowerPicture, SUN, Speaker, font, type PopsRef } from './src/ui';
 import { makeWorld, type World } from './src/world';
 
 const WEB_FONTS: Record<string, number> = Platform.OS === 'web' ? { Bungee_400Regular } : {};
@@ -33,14 +38,17 @@ const buzz = (kind: 'light' | 'heavy' | 'good' | 'bad') => {
 const SHOUTS: Record<number, string> = { 10: 'NICE!', 20: 'YUM!', 40: 'FEAST!', 80: 'RACCOON RIOT!', 150: 'SNACKPOCALYPSE!' };
 const POP_COLORS = ['#FFFFFF', '#FFE14D', '#FF9A3D', '#FF6FB5', '#7DF9FF'];
 
-type Phase = 'home' | 'aim' | 'drop' | 'count' | 'night' | 'pick' | 'over' | 'won';
+type Phase = 'home' | 'aim' | 'drop' | 'count' | 'night' | 'pick' | 'mix' | 'over' | 'won';
 type Hud = { points: number; mult: number; coons: number; sum: number; chain: number };
 type Total = { points: number; mult: number; sum: number };
-type End = { won: boolean; short: number; total: number; best: boolean; coins: number; fresh: PowerInfo | null; more: boolean };
-type Game = { phase: Phase; run: Run; snacks: Snack[]; drop: Drop | null; aim: number; owed: number; cheer: number; hit: boolean; hud: number; wait: number; then: (() => void) | null; paid: number; pop: { n: number; x: number; y: number; chain: number; at: number } };
+type End = { won: boolean; short: number; total: number; best: boolean; coins: number; fresh: PowerInfo | null; more: boolean; day: number | null; streak: number };
+type Game = { phase: Phase; run: Run; snacks: Snack[]; drop: Drop | null; aim: number; owed: number; cheer: number; hit: boolean; hud: number; wait: number; then: (() => void) | null; paid: number; pop: { n: number; x: number; y: number; chain: number; at: number }; tally: Tally };
 const NO_HUD: Hud = { points: 0, mult: 1, coons: 0, sum: 0, chain: 0 };
 const fresh = () => stock(Math.floor(Math.random() * SHAPES), Math.random);
-const newGame = (): Game => ({ phase: 'home', run: newRun(), snacks: fresh(), drop: null, aim: 0, owed: 0, cheer: 0, hit: false, hud: 0, wait: 0, then: null, paid: 0, pop: { n: 0, x: 0, y: 0, chain: 0, at: 0 } });
+/** On a daily machine every bit of luck comes from the date and the drop, so everybody gets the same one. */
+const luckOf = (r: Run) => (r.day === null ? Math.random : seeded(r.day * 10 + r.drops + 1));
+const twistOf = (r: Run) => (r.day === null ? undefined : specialOf(r.day));
+const newGame = (): Game => ({ phase: 'home', run: newRun(), snacks: fresh(), drop: null, aim: 0, owed: 0, cheer: 0, hit: false, hud: 0, wait: 0, then: null, paid: 0, pop: { n: 0, x: 0, y: 0, chain: 0, at: 0 }, tally: newTally() });
 
 export default function App() {
   useFonts(WEB_FONTS);
@@ -88,9 +96,15 @@ function Play() {
   const [book, setBook] = useState(false);
   const [sale, setSale] = useState<Sale | null>(null);
   const [ad, setAd] = useState<{ reward: string; then: () => void } | null>(null);
+  const [mixes, setMixes] = useState<{ id: Mix; fresh: boolean }[]>([]);
+  const [picked, setPicked] = useState<Power>('split');
+  const [todo, setTodo] = useState(false);
+  const [toasts, setToasts] = useState<{ k: number; id: number }[]>([]);
+  const [today, setToday] = useState(() => dayOf(new Date()));
   const purse = useRef(save);
 
   const keep = (s: Save) => { purse.current = s; setSave(s); AsyncStorage.setItem(SAVE_KEY, JSON.stringify(s)).catch(() => {}); };
+  const remind = (s: Save) => { setNudges(s.nudge === 'on' ? plan(new Date(), dayOf(new Date()), s.streak) : []).catch(() => {}); };
   const go = (p: Phase) => { g.current.phase = p; setPhase(p); };
   const later = (sec: number, then: () => void) => { g.current.wait = sec; g.current.then = then; };
   const say = (text: string) => setShout({ text, id: Date.now() });
@@ -99,30 +113,43 @@ function Play() {
 
   useEffect(() => {
     startSound();
-    AsyncStorage.getItem(SAVE_KEY).then((t) => { const s = readSave(t); purse.current = s; setSave(s); world.dress(s.suit); }).catch(() => {});
+    AsyncStorage.getItem(SAVE_KEY).then((t) => { const s = readSave(t); purse.current = s; setSave(s); world.dress(s.suit); if (s.nudge === 'on') remind(s); }).catch(() => {});
     AsyncStorage.getItem(SOUND_KEY).then((v) => { if (v === 'off') { setSoundOn(false); setSound(false); } }).catch(() => {});
+    const back = AppState.addEventListener('change', (to) => { if (to === 'active') setToday(dayOf(new Date())); });
+    return () => back.remove();
   }, []);
+  useEffect(() => {
+    if (!toasts.length) return;
+    play('goal', 0.7); buzz('good');
+    const t = setTimeout(() => setToasts((l) => l.slice(1)), 2350);
+    return () => clearTimeout(t);
+  }, [toasts[0]?.id]);
   useEffect(() => {
     const front = phase === 'home' || shop !== null;
     world.show(front);
     if (shop) world.fit(width / height, (inset.top + 58) / height, (SHOP_H + inset.bottom) / height, 6.8);
-    else if (front) world.fit(width / height, (inset.top + 150) / height, (inset.bottom + 190) / height, 8.4);
+    else if (front) world.fit(width / height, (inset.top + 150) / height, (inset.bottom + 262) / height, 8.4);
     else world.fit(width / height, (inset.top + 92) / height, (inset.bottom + 92) / height);
   }, [phase, shop, width, height, inset.top, inset.bottom]);
 
   const ready = () => {
     const now = g.current;
-    Object.assign(now, { snacks: fresh(), drop: null, aim: 0, owed: 0, cheer: 0, hit: false });
+    const r = now.run, rand = luckOf(r);
+    Object.assign(now, { snacks: r.day === null ? fresh() : stock(Math.floor(rand() * SHAPES), rand, twistOf(r)), drop: null, aim: 0, owed: 0, cheer: 0, hit: false });
     setRun({ ...now.run }); setHud(NO_HUD); setTotal(null); setShout(null);
     world.light(now.run.night);
-    world.aim(now.snacks, now.run.levels, 0);
+    world.aim(now.snacks, r.levels, 0, twistOf(r));
     go('aim');
   };
-  const start = () => { play('pick'); g.current.run = newRun(); g.current.paid = 0; setEnd(null); ready(); };
+  const start = (day: number | null = null) => {
+    play('pick'); setBook(false); setTodo(false);
+    g.current.run = newRun(day, day === null ? {} : specialOf(day).levels); g.current.paid = 0; setEnd(null); ready();
+  };
   const launch = () => {
     const now = g.current;
     if (now.phase !== 'aim') return;
-    now.drop = newDrop(now.snacks, now.run.levels, now.aim, Math.floor(Math.random() * 1e9));
+    now.drop = newDrop(now.snacks, now.run.levels, now.aim, Math.floor(luckOf(now.run)() * 1e9), twistOf(now.run));
+    now.tally = newTally();
     world.aim(now.snacks, now.run.levels, null);
     play('drop'); buzz('heavy');
     go('drop');
@@ -131,27 +158,48 @@ function Play() {
     const now = g.current;
     if (now.phase !== 'aim') return;
     now.aim = world.angleTo(e.nativeEvent.pageX / width, e.nativeEvent.pageY / height);
-    world.aim(now.snacks, now.run.levels, now.aim);
+    world.aim(now.snacks, now.run.levels, now.aim, twistOf(now.run));
   };
   const deal = () => {
-    const list = offer(g.current.run.levels, purse.current.runs, Math.random);
+    const list = offer(g.current.run.levels, g.current.run.day === null ? purse.current.runs : 99, luckOf(g.current.run));
     if (!list.length) { ready(); return; }
     setCards(list); setTotal(null); setRun({ ...g.current.run }); go('pick');
   };
-  const choose = (p: Power) => { grow(g.current.run, p); play('pick'); buzz('good'); ready(); };
+  const count = (t: Tally) => {
+    const s = purse.current, p = progress(s.tasks, s.nextTask, t);
+    keep({ ...s, tasks: p.open, nextTask: p.next, coins: s.coins + p.done.reduce((n, k) => n + payOf(k), 0) });
+    if (p.done.length) setToasts((l) => [...l, ...p.done.map((k) => ({ k, id: Date.now() + k }))]);
+  };
+  const choose = (p: Power) => {
+    const made = grow(g.current.run, p);
+    play('pick'); buzz('good');
+    if (!made.length) { ready(); return; }
+    const s = purse.current;
+    setMixes(made.map((id) => ({ id, fresh: !s.found.includes(id) })));
+    keep({ ...s, found: MIXES.map((m) => m.id).filter((id) => s.found.includes(id) || made.includes(id)) });
+    count({ ...newTally(), mixes: made.length });
+    setTimeout(() => { play('sweep'); buzz('heavy'); }, 480);
+    go('mix');
+  };
+  const nextMix = () => { play('pick'); if (mixes.length > 1) setMixes(mixes.slice(1)); else ready(); };
 
   /** Coins and records are settled whenever a run stops; one more drop only adds the difference. */
   const finish = (won: boolean) => {
-    const now = g.current, r = now.run, s = purse.current, first = !r.helped, coins = coinsOf(r) - now.paid, runs = s.runs + (first ? 1 : 0);
-    now.paid += coins;
+    const now = g.current, r = now.run, s = purse.current, first = !r.helped, earned = coinsOf(r) - now.paid, day = dayOf(new Date()), streak = visit(s.streak, day), runs = s.runs + (first ? 1 : 0);
+    const gift = streak.last !== s.streak.last || !s.streak.days ? giftOf(streak.days) : 0, coins = earned + gift;
+    now.paid += earned;
     const opened = openPowers(runs).length > openPowers(s.runs).length ? openPowers(runs).at(-1)! : null;
-    setEnd({ won, short: Math.max(0, goalOf(r.night) - r.got), total: r.total, best: r.total > s.best, coins, fresh: opened, more: !won && !r.helped && r.got >= goalOf(r.night) * 0.25 });
-    keep({ ...s, runs, coins: s.coins + coins, best: Math.max(s.best, r.total), night: Math.max(s.night, r.night) });
+    setEnd({ won, short: Math.max(0, goalOf(r.night) - r.got), total: r.total, best: r.day === null && r.total > s.best, coins, fresh: opened, day: r.day, streak: gift ? streak.days : 0, more: r.day === null && !won && !r.helped && r.got >= goalOf(r.night) * 0.25 });
+    const saved = { ...s, streak, daily: r.day === null ? s.daily : { day: r.day, drops: r.scores }, runs, coins: s.coins + coins, best: Math.max(s.best, r.day === null ? r.total : 0), night: Math.max(s.night, r.night) };
+    keep(saved); setToday(day);
+    if (saved.nudge === 'on') remind(saved);
     setRun({ ...r }); setTotal(null);
-    if (!won) { play('lose'); buzz('bad'); }
+    if (r.day !== null) { play('goal'); buzz('good'); world.party(200); } else if (!won) { play('lose'); buzz('bad'); }
     go('over');
   };
   const settled = (after: After) => {
+    const now = g.current;
+    count({ ...now.tally, drops: 1, nights: after === 'cleared' || after === 'won' ? 1 : 0, daily: after === 'lost' && now.run.day !== null ? 1 : 0 });
     setRun({ ...g.current.run });
     if (after === 'next') deal();
     else if (after === 'lost') finish(false);
@@ -182,14 +230,14 @@ function Play() {
     const now = g.current, d = now.drop;
     let slow = 1, tense = false;
     if (now.phase === 'drop' && d) {
-      const r = now.run, goal = goalOf(r.night), last = d.coons.length === 1 ? d.coons[0] : null, sum = r.got + bankOf(d);
+      const r = now.run, goal = wantOf(r), last = d.coons.length === 1 ? d.coons[0] : null, sum = r.got + bankOf(d);
       tense = r.left === 1 && !!last && sum < goal && sum >= goal * 0.7 && last.y < 6;
       if (now.cheer > 0) { now.cheer -= dt; slow = 0.35; } else if (tense) slow = 0.4;
       world.zoom(tense, last?.x, last?.y);
       now.owed += dt * slow;
       while (now.owed >= STEP && !d.over) {
         stepDrop(d); now.owed -= STEP;
-        for (const e of d.news) tell(e);
+        for (const e of d.news) { tell(e); note(now.tally, e, d); }
         d.news.length = 0;
       }
       if (!now.hit && r.got + bankOf(d) >= goal) { now.hit = true; now.cheer = 1.1; world.party(180); play('goal'); buzz('good'); say('GOAL!'); }
@@ -223,7 +271,22 @@ function Play() {
   };
   const flipSound = () => { const v = !sound; setSoundOn(v); setSound(v); AsyncStorage.setItem(SOUND_KEY, v ? 'on' : 'off').catch(() => {}); };
 
-  const goal = goalOf(run.night), got = run.got + (phase === 'drop' || phase === 'count' ? hud.sum : 0);
+  const daily = () => {
+    const now = dayOf(new Date()), d = purse.current.daily;
+    setToday(now);
+    if (d.day === now) share(); else start(now);
+  };
+  const share = () => {
+    const d = purse.current.daily;
+    play('pick');
+    Share.share({ message: shareText(d.day, d.drops, short(d.drops.reduce((a, b) => a + b, 0))) }).catch(() => {});
+  };
+  const answer = async (yes: boolean) => {
+    const on = yes && await askNudges().catch(() => false), next: Save = { ...purse.current, nudge: on ? 'on' : 'off' };
+    play('pick'); keep(next); remind(next);
+  };
+
+  const goal = wantOf(run), got = run.got + (phase === 'drop' || phase === 'count' ? hud.sum : 0);
   const inGame = phase === 'aim' || phase === 'drop' || phase === 'count';
   return (
     <View style={s.root}>
@@ -234,7 +297,7 @@ function Play() {
         <>
           <View pointerEvents="none" style={[s.top, { paddingTop: inset.top + 6 }]}>
             <View style={s.row}>
-              <View style={s.pill}><Text style={s.pillText}>NIGHT {run.night}</Text></View>
+              <View style={[s.pill, run.day !== null && { backgroundColor: specialOf(run.day).color }]}><Text style={s.pillText}>{run.day === null ? `NIGHT ${run.night}` : specialOf(run.day).name.toUpperCase()}</Text></View>
               <View style={s.lives}>{[0, 1, 2].map((i) => <CoonFace key={i} suit={save.suit} size={32} off={i >= run.left - (phase === 'aim' ? 0 : 1)} />)}</View>
             </View>
             <Goal got={got} goal={goal} />
@@ -243,7 +306,7 @@ function Play() {
             {phase === 'aim' ? (
               <>
                 {run.drops < 2 && <Outlined text="DRAG TO AIM, LET GO!" thick={2} style={s.hint} />}
-                <View style={s.owned}>{POWERS.filter((p) => run.levels[p.id]).map((p) => <View key={p.id} style={[s.own, { backgroundColor: p.color }]}><PowerPicture id={p.id} size={24} /><Text style={s.ownText}>{run.levels[p.id]}</Text></View>)}</View>
+                <View style={s.owned}>{[...POWERS, ...MIXES].filter((p) => run.levels[p.id]).map((p) => <View key={p.id} style={[s.own, { backgroundColor: p.color }]}><PowerPicture id={p.id} size={24} />{POWERS.some((b) => b.id === p.id) && <Text style={s.ownText}>{run.levels[p.id]}</Text>}</View>)}</View>
               </>
             ) : (
               <View style={s.score}>
@@ -264,10 +327,12 @@ function Play() {
       {phase === 'pick' && (
         <View style={s.veil}>
           <Outlined text="PICK A POWER" style={s.head} />
-          <Text style={s.under}>{`NIGHT ${run.night}  •  ${run.left} ${run.left === 1 ? 'DROP' : 'DROPS'} LEFT  •  ${short(Math.max(0, goal - run.got))} TO GO`}</Text>
+          <Text style={s.under}>{`${run.day === null ? `NIGHT ${run.night}` : 'DAILY'}  •  ${run.left} ${run.left === 1 ? 'DROP' : 'DROPS'} LEFT  •  ${run.day === null ? `${short(Math.max(0, goal - run.got))} TO GO` : short(run.total)}`}</Text>
           {cards.map((id, i) => <Card key={`${run.drops}${id}`} id={id} level={(run.levels[id] ?? 0) + 1} order={i} onPress={() => choose(id)} />)}
         </View>
       )}
+
+      {phase === 'mix' && mixes[0] && <MixReveal key={mixes[0].id} id={mixes[0].id} fresh={mixes[0].fresh} width={width} onNext={nextMix} />}
 
       {phase === 'won' && (
         <View style={s.veil}>
@@ -282,19 +347,23 @@ function Play() {
 
       {phase === 'over' && end && !shop && (
         <View style={s.veil}>
+          {end.day !== null ? <DailyResult day={end.day} total={short(end.total)} medal={medalOf(end.day, end.total)} /> : <>
           <Outlined text={end.won ? 'LEGEND!' : 'CAUGHT!'} style={{ ...s.huge, color: end.won ? SUN : '#FF6B7A' }} />
           {!end.won && <Text style={s.under}>{`Only ${short(end.short)} short on night ${run.night}`}</Text>}
           <Text style={[s.under, { marginTop: 8 }]}>{end.best ? 'NEW RECORD!' : 'TOTAL'}</Text>
           <Outlined text={short(end.total)} style={{ ...s.huge, fontSize: 52, lineHeight: 60, color: end.best ? SUN : '#fff' }} />
-          <View style={s.pay}><Coin size={26} /><Text style={s.payText}>+{end.coins}</Text></View>
+          </>}
+          <View style={s.pay}><Coin size={26} /><Text style={s.payText}>+{end.coins}</Text>{end.streak > 0 && <><Flame /><Text style={s.payText}>{`NIGHT ${end.streak}`}</Text></>}</View>
           {end.fresh && (
             <View style={[s.card, { backgroundColor: end.fresh.color }]}>
               <View style={s.art}><PowerPicture id={end.fresh.id} size={50} /></View>
               <View style={{ flex: 1 }}><Text style={s.newTag}>NEW POWER!</Text><Text numberOfLines={1} adjustsFontSizeToFit style={s.cardName}>{end.fresh.name}</Text><Text style={s.cardText}>{end.fresh.what(1)}</Text></View>
             </View>
           )}
+          {!end.fresh && !end.more && save.tasks.map((t) => <TaskRow key={t.k} task={t} />)}
           {end.more && <Btn dark label="ONE MORE DROP" color={SUN} icon={<Film size={26} />} onPress={() => reward('+1 drop', () => { again(g.current.run); setEnd(null); ready(); })} style={s.wide} />}
-          <Btn label="PLAY AGAIN" onPress={start} style={s.wide} />
+          {end.day !== null && <Btn dark label="SHARE" color={SUN} onPress={share} style={s.wide} />}
+          <Btn label={end.day === null ? 'PLAY AGAIN' : 'PLAY MORE'} onPress={() => start()} style={s.wide} />
           <View style={s.pair}>
             <Btn small label="HOME" color="#5B2BFF" onPress={() => { play('pick'); setEnd(null); g.current.run = newRun(); go('home'); }} style={{ flex: 1 }} />
             <Btn small label="SHOP" color={HOT} onPress={openShop} style={{ flex: 1 }} />
@@ -305,6 +374,7 @@ function Play() {
       {(phase === 'home' || shop) && (
         <View pointerEvents="box-none" style={[s.top, s.row, { paddingTop: inset.top + 6 }]}>
           <View style={s.purse}><Coin size={24} /><Text style={s.purseText}>{short(save.coins)}</Text></View>
+          {!shop && <Pressable accessibilityRole="button" accessibilityLabel={`Streak: ${save.streak.days}`} onPress={() => { play('pick'); setTodo(true); }} hitSlop={8} style={s.purse}><Flame size={24} /><Text style={s.purseText}>{save.streak.days}</Text></Pressable>}
           {shop ? <Pressable accessibilityRole="button" accessibilityLabel="Close shop" onPress={closeShop} hitSlop={8} style={[s.round, { backgroundColor: '#FF3D5E' }]}><Text style={s.x}>X</Text></Pressable>
             : <Pressable accessibilityRole="button" accessibilityLabel={sound ? 'Turn sound off' : 'Turn sound on'} onPress={flipSound} hitSlop={8} style={s.round}><Speaker on={sound} /></Pressable>}
         </View>
@@ -314,15 +384,20 @@ function Play() {
           <View pointerEvents="none" style={[s.title, { top: inset.top + 58 }]}><Title size={Math.min(60, width / 7)} /></View>
           <View style={[s.menu, { bottom: inset.bottom + 16 }]}>
             {save.best > 0 && <Outlined text={`BEST ${short(save.best)}`} thick={2} style={{ ...s.hint, color: SUN }} />}
-            <Pulse><Btn label="PLAY" onPress={start} style={{ height: 76 }} /></Pulse>
+            <DailyCard day={today} played={save.daily.day === today} total={short(save.daily.drops.reduce((a, b) => a + b, 0))} onPress={daily} />
+            <Pulse><Btn label="PLAY" onPress={() => start()} style={{ height: 76 }} /></Pulse>
             <View style={s.pair}>
               <Btn small label="SHOP" color={HOT} onPress={openShop} style={{ flex: 1 }} />
-              <Btn small label={`POWERS ${openPowers(save.runs).length}/${POWERS.length}`} color="#1782FF" onPress={() => { play('pick'); setBook(true); }} style={{ flex: 1.35 }} />
+              <Btn small label="POWERS" color="#1782FF" onPress={() => { play('pick'); setBook(true); }} style={{ flex: 1.15 }} />
+              <Btn small label="TO-DO" color="#FF7A1A" onPress={() => { play('pick'); setTodo(true); }} style={{ flex: 1 }} />
             </View>
           </View>
         </>
       )}
-      {book && <Book runs={save.runs} onClose={() => setBook(false)} />}
+      {book && <Book runs={save.runs} found={save.found} picked={picked} onPick={(p) => { play('tick', 0.7); setPicked(p); }} onClose={() => setBook(false)} />}
+      {todo && <Todo save={save} day={today} onNudge={() => answer(save.nudge !== 'on')} onClose={() => setTodo(false)} />}
+      {phase === 'home' && !shop && !book && !todo && save.runs > 0 && save.nudge === 'new' && <AskNudge day={today} onYes={() => answer(true)} onNo={() => answer(false)} />}
+      {toasts[0] && phase !== 'drop' && <Toast key={toasts[0].id} text={sayOf(toasts[0].k)} pay={payOf(toasts[0].k)} top={inset.top + 8} />}
       {shop && (
         <ShopSheet save={save} tried={shop} bottom={inset.bottom} onTry={(id) => { play('tick', 0.7); setShop(id); world.dress(id); }} onTake={take}
           onVideo={() => reward(`+${VIDEO_COINS} coins`, () => { keep({ ...purse.current, coins: purse.current.coins + VIDEO_COINS }); play('goal'); })}
@@ -336,6 +411,7 @@ function Play() {
 }
 
 const Goal = ({ got, goal }: { got: number; goal: number }) => {
+  if (goal === Infinity) return <View style={[s.bar, { backgroundColor: SUN }]}><Text style={s.barText}>{`TOTAL ${short(got)}`}</Text></View>;
   const done = got >= goal;
   return (
     <View style={s.bar}>
@@ -415,24 +491,6 @@ function Card({ id, level, order, onPress }: { id: Power; level: number; order: 
   );
 }
 
-const Book = ({ runs, onClose }: { runs: number; onClose: () => void }) => {
-  const open = openPowers(runs).length;
-  return (
-    <View style={s.veil}>
-      <Outlined text="POWERS" style={s.head} />
-      <View style={s.book}>
-        {POWERS.map((p, i) => (
-          <View key={p.id} style={[s.page, { backgroundColor: i < open ? p.color : '#3B2C74' }]}>
-            {i < open ? <PowerPicture id={p.id} size={50} /> : <Text style={s.ask}>?</Text>}
-            <Text numberOfLines={2} style={s.pageText}>{i < open ? p.name : `Play ${i + 1 - OPEN_AT_START - runs} more`}</Text>
-          </View>
-        ))}
-      </View>
-      <Btn label="GOT IT" onPress={onClose} style={s.wide} />
-    </View>
-  );
-};
-
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#120A3C', overflow: 'hidden' },
   top: { position: 'absolute', left: 0, right: 0, top: 0, paddingHorizontal: 12, gap: 6 },
@@ -478,8 +536,4 @@ const s = StyleSheet.create({
   x: { ...font, color: '#fff', fontSize: 20 },
   title: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   menu: { position: 'absolute', left: 18, right: 18, gap: 10 },
-  book: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
-  page: { width: '30.500%', height: 112, borderRadius: 18, borderWidth: 3, borderBottomWidth: 6, borderColor: INK, alignItems: 'center', justifyContent: 'center', gap: 4, padding: 4 },
-  pageText: { ...font, color: '#fff', fontSize: 12, textAlign: 'center' },
-  ask: { ...font, color: '#8E7BD8', fontSize: 38, lineHeight: 50 },
 });

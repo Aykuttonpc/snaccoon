@@ -1,4 +1,7 @@
+import type { Streak } from './daily.ts';
+import { MIXES, type Mix } from './powers.ts';
 import type { Suit } from './raccoon.ts';
+import { FIRST_TASKS, wantOf, type Open } from './tasks.ts';
 
 export type Price = { coins: number } | { usd: string } | null;
 export type Costume = { id: Suit; name: string; price: Price };
@@ -16,8 +19,10 @@ export const ALL = { name: 'The Whole Dumpster', usd: '$9.99', what: 'Every cost
 export const SKIP = { name: 'Skip Every Video', usd: '$3.99', what: 'Take every reward right away, no watching.' };
 export const VIDEO_COINS = 150;
 
-export type Save = { best: number; night: number; runs: number; coins: number; suits: Suit[]; suit: Suit; skip: boolean; all: boolean };
-export const newSave = (): Save => ({ best: 0, night: 1, runs: 0, coins: 0, suits: ['plain'], suit: 'plain', skip: false, all: false });
+export type Save = { best: number; night: number; runs: number; coins: number; suits: Suit[]; suit: Suit; skip: boolean; all: boolean;
+  found: Mix[]; streak: Streak; daily: { day: number; drops: number[] }; tasks: Open[]; nextTask: number; nudge: 'new' | 'on' | 'off' };
+export const newSave = (): Save => ({ best: 0, night: 1, runs: 0, coins: 0, suits: ['plain'], suit: 'plain', skip: false, all: false,
+  found: [], streak: { days: 0, last: 0 }, daily: { day: -1, drops: [] }, tasks: FIRST_TASKS.map((t) => ({ ...t })), nextTask: 3, nudge: 'new' });
 
 export const owns = (s: Save, id: Suit) => s.all || s.suits.includes(id);
 export const give = (s: Save, id: Suit): Save => ({ ...s, suits: s.suits.includes(id) ? s.suits : [...s.suits, id], suit: id });
@@ -38,6 +43,14 @@ export function readSave(text: string | null): Save {
     s.skip = v.skip === true; s.all = v.all === true;
     if (Array.isArray(v.suits)) s.suits = COSTUMES.map((c) => c.id).filter((id) => id === 'plain' || v.suits.includes(id));
     if (COSTUMES.some((c) => c.id === v.suit) && owns(s, v.suit)) s.suit = v.suit;
+    const whole = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;
+    if (Array.isArray(v.found)) s.found = MIXES.map((m) => m.id).filter((id) => v.found.includes(id));
+    if (whole(v.streak?.days) && whole(v.streak?.last)) s.streak = { days: v.streak.days, last: v.streak.last };
+    if (whole(v.daily?.day) && Array.isArray(v.daily.drops) && v.daily.drops.every(whole)) s.daily = { day: v.daily.day, drops: v.daily.drops };
+    if (Array.isArray(v.tasks) && v.tasks.length === 3 && whole(v.nextTask) && v.tasks.every((t: Open) => whole(t?.k) && whole(t.at) && t.k < v.nextTask && t.at < wantOf(t.k))) {
+      s.tasks = v.tasks.map((t: Open) => ({ k: t.k, at: t.at })); s.nextTask = v.nextTask;
+    }
+    if (v.nudge === 'on' || v.nudge === 'off') s.nudge = v.nudge;
   } catch {}
   return s;
 }

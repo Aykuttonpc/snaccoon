@@ -97,7 +97,9 @@
             "enableSceneSupport": true
           }
         }
-      ]
+      ],
+      "./plugins/no-push",
+      "expo-notifications"
     ]
   }
 }
