@@ -1,0 +1,26 @@
+appId: com.snaccoon.app
+---
+- launchApp
+- extendedWaitUntil: { visible: "PLAY", timeout: 90000 }
+# The words come first; a slow Mac needs a while for the machine and the raccoon.
+- waitForAnimationToEnd: { timeout: 25000 }
+- takeScreenshot: 1-home
+- tapOn: "PLAY"
+- extendedWaitUntil: { visible: "(?s).*DRAG TO AIM.*", timeout: 30000 }
+- takeScreenshot: 2-aim
+- swipe: { start: "50%, 50%", end: "65%, 50%", duration: 400 }
+- takeScreenshot: 3-drop
+- extendedWaitUntil: { visible: "PICK A POWER", timeout: 180000 }
+- takeScreenshot: 5-pick
+- tapOn: { point: "50%, 38%" }
+- extendedWaitUntil: { visible: "(?s).*DRAG TO AIM.*", timeout: 60000 }
+- swipe: { start: "50%, 50%", end: "40%, 50%", duration: 400 }
+- extendedWaitUntil: { visible: "(?s).*(PICK A POWER|PLAY AGAIN).*", timeout: 180000 }
+- takeScreenshot: 4-count
+- launchApp: { stopApp: true }
+- extendedWaitUntil: { visible: "SHOP", timeout: 90000 }
+- tapOn: "SHOP"
+- extendedWaitUntil: { visible: "Land Shark", timeout: 30000 }
+- tapOn: "Land Shark"
+- waitForAnimationToEnd: { timeout: 6000 }
+- takeScreenshot: 6-shop

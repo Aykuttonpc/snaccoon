@@ -1,0 +1,43 @@
+import type { Suit } from './raccoon.ts';
+
+export type Price = { coins: number } | { usd: string } | null;
+export type Costume = { id: Suit; name: string; price: Price };
+export const COSTUMES: Costume[] = [
+  { id: 'plain', name: 'Just Rocky', price: null },
+  { id: 'ninja', name: 'Night Ninja', price: { coins: 300 } },
+  { id: 'cowboy', name: 'Snack Sheriff', price: { coins: 900 } },
+  { id: 'party', name: 'Party Animal', price: { coins: 2000 } },
+  { id: 'pizza', name: 'Extra Cheese', price: { usd: '$1.99' } },
+  { id: 'shark', name: 'Land Shark', price: { usd: '$2.99' } },
+  { id: 'astro', name: 'Space Snacker', price: { usd: '$2.99' } },
+  { id: 'king', name: 'Trash King', price: { usd: '$4.99' } },
+];
+export const ALL = { name: 'The Whole Dumpster', usd: '$9.99', what: 'Every costume, now and later. And no more videos.' };
+export const SKIP = { name: 'Skip Every Video', usd: '$3.99', what: 'Take every reward right away, no watching.' };
+export const VIDEO_COINS = 150;
+
+export type Save = { best: number; night: number; runs: number; coins: number; suits: Suit[]; suit: Suit; skip: boolean; all: boolean };
+export const newSave = (): Save => ({ best: 0, night: 1, runs: 0, coins: 0, suits: ['plain'], suit: 'plain', skip: false, all: false });
+
+export const owns = (s: Save, id: Suit) => s.all || s.suits.includes(id);
+export const give = (s: Save, id: Suit): Save => ({ ...s, suits: s.suits.includes(id) ? s.suits : [...s.suits, id], suit: id });
+export function buy(s: Save, id: Suit): Save | null {
+  const p = COSTUMES.find((c) => c.id === id)?.price;
+  if (!p || !('coins' in p) || owns(s, id) || s.coins < p.coins) return null;
+  return give({ ...s, coins: s.coins - p.coins }, id);
+}
+
+/** Anything odd in the stored text falls back to a fresh value instead of breaking the start. */
+export function readSave(text: string | null): Save {
+  const s = newSave();
+  try {
+    const v = JSON.parse(text ?? 'null');
+    if (!v || typeof v !== 'object') return s;
+    const num = (k: 'best' | 'night' | 'runs' | 'coins') => { if (Number.isFinite(v[k]) && v[k] >= s[k]) s[k] = v[k]; };
+    num('best'); num('night'); num('runs'); num('coins');
+    s.skip = v.skip === true; s.all = v.all === true;
+    if (Array.isArray(v.suits)) s.suits = COSTUMES.map((c) => c.id).filter((id) => id === 'plain' || v.suits.includes(id));
+    if (COSTUMES.some((c) => c.id === v.suit) && owns(s, v.suit)) s.suit = v.suit;
+  } catch {}
+  return s;
+}
