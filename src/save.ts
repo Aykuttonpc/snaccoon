@@ -21,9 +21,9 @@ export const ALL = { sku: 'pack_dumpster', name: 'The Whole Dumpster', usd: '$9.
 export type Totals = { snacks: number; gold: number; boom: number; chain: number; nights: number };
 export const noTotals = (): Totals => ({ snacks: 0, gold: 0, boom: 0, chain: 0, nights: 0 });
 export const addUp = (a: Totals, t: Tally): Totals => ({ snacks: a.snacks + t.soda + t.chips + t.candy + t.donut + t.gold, gold: a.gold + t.gold, boom: a.boom + t.boom, chain: Math.max(a.chain, t.chain), nights: a.nights + t.nights });
-export type Save = { best: number; night: number; runs: number; coins: number; suits: Suit[]; suit: Suit; all: boolean;
+export type Save = { best: number; night: number; runs: number; coins: number; suits: Suit[]; suit: Suit; all: boolean; tried: string[];
   found: Mix[]; streak: Streak; daily: { day: number; drops: number[] }; tasks: Open[]; nextTask: number; nudge: 'new' | 'on' | 'off'; totals: Totals; badges: Record<string, number> };
-export const newSave = (): Save => ({ best: 0, night: 1, runs: 0, coins: 0, suits: ['plain'], suit: 'plain', all: false,
+export const newSave = (): Save => ({ best: 0, night: 1, runs: 0, coins: 0, suits: ['plain'], suit: 'plain', all: false, tried: [],
   found: [], streak: { days: 0, last: 0 }, daily: { day: -1, drops: [] }, tasks: FIRST_TASKS.map((t) => ({ ...t })), nextTask: 3, nudge: 'new', totals: noTotals(), badges: {} });
 
 export const owns = (s: Save, id: Suit) => s.all || s.suits.includes(id);
@@ -43,6 +43,7 @@ export function readSave(text: string | null): Save {
     const num = (k: 'best' | 'night' | 'runs' | 'coins') => { if (Number.isFinite(v[k]) && v[k] >= s[k]) s[k] = v[k]; };
     num('best'); num('night'); num('runs'); num('coins');
     s.all = v.all === true;
+    if (Array.isArray(v.tried)) s.tried = v.tried.filter((x: unknown) => typeof x === 'string');
     if (Array.isArray(v.suits)) s.suits = COSTUMES.map((c) => c.id).filter((id) => id === 'plain' || v.suits.includes(id));
     if (COSTUMES.some((c) => c.id === v.suit) && owns(s, v.suit)) s.suit = v.suit;
     const whole = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;

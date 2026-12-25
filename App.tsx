@@ -19,8 +19,10 @@ import { plan } from './src/nudge';
 import { MIXES, POWERS, TOP, infoOf, offer, openPowers, type Mix, type Power, type PowerInfo } from './src/powers';
 import type { Suit } from './src/raccoon';
 import { addUp, ALL, buy, give, newSave, owns, readSave, type Costume, type Save } from './src/save';
-import { costumeOf, grant, skuOf } from './src/store';
+import { untried, costumeOf, grant, skuOf } from './src/store';
 import { useTill } from './src/useTill';
+import { Offer } from './src/Offer';
+import { freeTry } from './src/deal';
 import { play, playPop, setSound, startSound } from './src/sound';
 import { askNudges, setNudges } from './src/remind';
 import { newTally, note, payOf, progress, sayOf, type Tally } from './src/tasks';
@@ -97,6 +99,7 @@ function Play() {
   const [save, setSave] = useState<Save>(newSave);
   const [sound, setSoundOn] = useState(true);
   const [shop, setShop] = useState<Suit | null>(null);
+  const [lent, setLent] = useState<Suit | null>(null);
   const [book, setBook] = useState(false);
   const [sale, setSale] = useState<Sale | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -155,7 +158,9 @@ function Play() {
     world.aim(now.snacks, r.levels, 0, twistOf(r));
     go('aim');
   };
-  const start = (day: number | null = null) => {
+  const start = (day: number | null = null, suit: Suit | null = null) => {
+    if (suit) keep({ ...purse.current, tried: [...purse.current.tried, suit] });
+    setLent(suit); world.dress(suit ?? purse.current.suit);
     play('pick'); setBook(false); setTodo(false); setMedals(false);
     g.current.run = newRun(day, day === null ? {} : specialOf(day).levels); g.current.paid = 0; setEnd(null); ready();
   };
@@ -288,6 +293,7 @@ function Play() {
     const next = buy(s, c.id);
     if (next) wear(next, c.id);
   };
+  const gift = phase !== 'over' || !end || end.day !== null ? null : lent ? (owns(save, lent) ? null : lent) : freeTry(save.runs, untried(save)) as Suit | undefined;
   const flipSound = () => { const v = !sound; setSoundOn(v); setSound(v); AsyncStorage.setItem(SOUND_KEY, v ? 'on' : 'off').catch(() => {}); };
 
   const daily = () => {
@@ -317,7 +323,7 @@ function Play() {
           <View pointerEvents="none" style={[s.top, { paddingTop: inset.top + 6 }]}>
             <View style={s.row}>
               <View style={[s.pill, run.day !== null && { backgroundColor: specialOf(run.day).color }]}><Text style={s.pillText}>{run.day === null ? `NIGHT ${run.night}` : specialOf(run.day).name.toUpperCase()}</Text></View>
-              <View style={s.lives}>{[0, 1, 2].map((i) => <CoonFace key={i} suit={save.suit} size={32} off={i >= run.left - (phase === 'aim' ? 0 : 1)} />)}</View>
+              <View style={s.lives}>{[0, 1, 2].map((i) => <CoonFace key={i} suit={lent ?? save.suit} size={32} off={i >= run.left - (phase === 'aim' ? 0 : 1)} />)}</View>
             </View>
             <Goal got={got} goal={goal} />
           </View>
@@ -332,7 +338,7 @@ function Play() {
                 <View style={[s.side, { backgroundColor: '#1782FF' }]}><Text numberOfLines={1} adjustsFontSizeToFit style={s.sideText}>{short(hud.points)}</Text></View>
                 <Outlined text="x" thick={2} style={s.times} />
                 <View style={[s.side, { backgroundColor: HOT }]}><Text numberOfLines={1} adjustsFontSizeToFit style={s.sideText}>{hud.mult < 100 ? Math.round(hud.mult * 10) / 10 : short(hud.mult)}</Text></View>
-                {hud.coons > 1 && <View style={s.crowd}><CoonFace suit={save.suit} size={34} /><Text style={s.crowdText}>{hud.coons}</Text></View>}
+                {hud.coons > 1 && <View style={s.crowd}><CoonFace suit={lent ?? save.suit} size={34} /><Text style={s.crowdText}>{hud.coons}</Text></View>}
               </View>
             )}
           </View>
@@ -380,12 +386,12 @@ function Play() {
             </View>
           )}
           {!end.fresh && !end.more && save.tasks.map((t) => <TaskRow key={t.k} task={t} />)}
-          {!end.fresh && !end.more && <Near row={nearOf(save)} onPress={() => { play('pick'); setMedals(true); }} />}
+          {!end.fresh && !end.more && (gift ? <Offer suit={gift} keep={!!lent} till={till} onTry={() => start(null, gift)} /> : <Near row={nearOf(save)} onPress={() => { play('pick'); setMedals(true); }} />)}
           {end.more && <Btn dark label="ONE MORE DROP" color={SUN} onPress={() => { again(g.current.run); setEnd(null); ready(); }} style={s.wide} />}
           {end.day !== null && <Btn dark label="SHARE" color={SUN} onPress={share} style={s.wide} />}
           <Btn label={end.day === null ? 'PLAY AGAIN' : 'PLAY MORE'} onPress={() => start()} style={s.wide} />
           <View style={s.pair}>
-            <Btn small label="HOME" color="#5B2BFF" onPress={() => { play('pick'); setEnd(null); g.current.run = newRun(); go('home'); }} style={{ flex: 1 }} />
+            <Btn small label="HOME" color="#5B2BFF" onPress={() => { play('pick'); setEnd(null); setLent(null); world.dress(purse.current.suit); g.current.run = newRun(); go('home'); }} style={{ flex: 1 }} />
             <Btn small label="SHOP" color={HOT} onPress={openShop} style={{ flex: 1 }} />
           </View>
         </View>

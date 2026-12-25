@@ -12,6 +12,7 @@ export const SHOP_H = 388;
 type Props = { save: Save; till: Till; tried: Suit; bottom: number; onTry: (id: Suit) => void; onTake: (c: Costume) => void; onAll: () => void };
 export function ShopSheet({ save, till, tried, bottom, onTry, onTake, onAll }: Props) {
   const now = COSTUMES.find((c) => c.id === tried)!, mine = owns(save, tried), price = now.price;
+  const off = save.all ? 0 : till.off(ALL, COSTUMES.flatMap((c) => (c.price && 'usd' in c.price && !owns(save, c.id) ? [{ sku: skuOf(c.id), usd: c.price.usd }] : [])));
   const short = !mine && price && 'coins' in price && save.coins < price.coins;
   return (
     <View style={[s.sheet, { height: SHOP_H + bottom, paddingBottom: bottom + 10 }]}>
@@ -32,17 +33,18 @@ export function ShopSheet({ save, till, tried, bottom, onTry, onTake, onAll }: P
           </Pressable>
         ))}
       </View>
-      <Offer title={ALL.name} text={ALL.what} usd={till.price(ALL.sku, ALL.usd)} color="#5B2BFF" have={save.all} onPress={onAll} />
+      <Offer title={ALL.name} text={ALL.what} usd={till.price(ALL.sku, ALL.usd)} color="#5B2BFF" have={save.all} off={off} onPress={onAll} />
       <ShopLinks till={till} color="#64599A" />
     </View>
   );
 }
 
-const Offer = ({ title, text, usd, color, have, onPress }: { title: string; text: string; usd: string; color: string; have: boolean; onPress: () => void }) => (
+const Offer = ({ title, text, usd, color, have, off, onPress }: { title: string; text: string; usd: string; color: string; have: boolean; off: number; onPress: () => void }) => (
   <Pressable accessibilityRole="button" accessibilityLabel={have ? `${title}, yours` : `Buy ${title}`} disabled={have} onPress={onPress} style={({ pressed }) => [s.offer, { backgroundColor: color }, pressed && { transform: [{ scale: 0.98 }] }]}>
     <View style={{ flexDirection: 'row' }}>{(['king'] as const).map((x, i) => <View key={x} style={{ marginLeft: i ? -16 : 0 }}><CoonFace suit={x} size={42} /></View>)}</View>
     <View style={{ flex: 1 }}><Text numberOfLines={1} adjustsFontSizeToFit style={s.offerTitle}>{title}</Text><Text numberOfLines={1} adjustsFontSizeToFit style={s.offerText}>{text}</Text></View>
     <View style={s.offerPrice}><Text style={{ ...font, fontSize: 16 }}>{have ? 'YOURS' : usd}</Text></View>
+    {off > 0 && <View style={{ position: 'absolute', right: 6, top: -12, transform: [{ rotate: '4deg' }], backgroundColor: HOT, borderRadius: 9, paddingHorizontal: 7, paddingVertical: 2 }}><Text style={{ ...font, fontSize: 11, color: '#fff' }}>{`SAVE ${off}%`}</Text></View>}
   </Pressable>
 );
 
