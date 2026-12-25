@@ -13,10 +13,12 @@ import { dayOf, giftOf, medalOf, shareText, specialOf, visit } from './src/daily
 import { SHAPES, STEP, bankOf, newDrop, seeded, stepDrop, stock, type Drop, type Happening, type Snack } from './src/drop';
 import { LAST, again, bank, coinsOf, goalOf, grow, newRun, short, wantOf, type After, type Run } from './src/night';
 import { drew, due, newPace, shouldWait } from './src/pace';
+import { Badges, Count as Waiting, Near } from './src/Badges';
+import { nearOf, readyIn, rowsOf, takeBadge } from './src/badges';
 import { plan } from './src/nudge';
 import { MIXES, POWERS, TOP, infoOf, offer, openPowers, type Mix, type Power, type PowerInfo } from './src/powers';
 import type { Suit } from './src/raccoon';
-import { ALL, buy, give, newSave, owns, readSave, type Costume, type Save } from './src/save';
+import { addUp, ALL, buy, give, newSave, owns, readSave, type Costume, type Save } from './src/save';
 import { costumeOf, grant, skuOf } from './src/store';
 import { useTill } from './src/useTill';
 import { play, playPop, setSound, startSound } from './src/sound';
@@ -101,12 +103,13 @@ function Play() {
   const [mixes, setMixes] = useState<{ id: Mix; fresh: boolean }[]>([]);
   const [picked, setPicked] = useState<Power>('split');
   const [todo, setTodo] = useState(false);
-  const [toasts, setToasts] = useState<{ k: number; id: number }[]>([]);
+  const [medals, setMedals] = useState(false);
+  const [toasts, setToasts] = useState<{ text: string; pay: number; id: number }[]>([]);
   const [today, setToday] = useState(() => dayOf(new Date()));
   const purse = useRef(save);
 
   const keep = (s: Save) => { purse.current = s; setSave(s); AsyncStorage.setItem(SAVE_KEY, JSON.stringify(s)).catch(() => {}); };
-  const remind = (s: Save) => { setNudges(s.nudge === 'on' ? plan(new Date(), dayOf(new Date()), s.streak) : []).catch(() => {}); };
+  const remind = (s: Save) => { setNudges(s.nudge === 'on' ? plan(new Date(), dayOf(new Date()), s.streak, nearOf(s)) : []).catch(() => {}); };
   const go = (p: Phase) => { g.current.phase = p; setPhase(p); };
   const later = (sec: number, then: () => void) => { g.current.wait = sec; g.current.then = then; };
   const say = (text: string) => setShout({ text, id: Date.now() });
@@ -124,6 +127,7 @@ function Play() {
   useEffect(() => {
     startSound();
     AsyncStorage.getItem(SAVE_KEY).then((t) => { const s = readSave(t); purse.current = s; setSave(s); world.dress(s.suit); if (s.nudge === 'on') remind(s); setLoaded(true); }).catch(() => {});
+    if (Platform.OS === 'web') (globalThis as Record<string, unknown>).__snack = { setEnd, go };
     AsyncStorage.getItem(SOUND_KEY).then((v) => { if (v === 'off') { setSoundOn(false); setSound(false); } }).catch(() => {});
     const back = AppState.addEventListener('change', (to) => { if (to === 'active') setToday(dayOf(new Date())); });
     return () => back.remove();
@@ -152,7 +156,7 @@ function Play() {
     go('aim');
   };
   const start = (day: number | null = null) => {
-    play('pick'); setBook(false); setTodo(false);
+    play('pick'); setBook(false); setTodo(false); setMedals(false);
     g.current.run = newRun(day, day === null ? {} : specialOf(day).levels); g.current.paid = 0; setEnd(null); ready();
   };
   const launch = () => {
@@ -177,8 +181,13 @@ function Play() {
   };
   const count = (t: Tally) => {
     const s = purse.current, p = progress(s.tasks, s.nextTask, t);
-    keep({ ...s, tasks: p.open, nextTask: p.next, coins: s.coins + p.done.reduce((n, k) => n + payOf(k), 0) });
-    if (p.done.length) setToasts((l) => [...l, ...p.done.map((k) => ({ k, id: Date.now() + k }))]);
+    keep({ ...s, tasks: p.open, nextTask: p.next, totals: addUp(s.totals, t), coins: s.coins + p.done.reduce((n, k) => n + payOf(k), 0) });
+    if (p.done.length) setToasts((l) => [...l, ...p.done.map((k) => ({ text: sayOf(k), pay: payOf(k), id: Date.now() + k }))]);
+  };
+  const claimIt = (id: string) => {
+    const got = takeBadge(purse.current, id);
+    if (!got) return;
+    keep(got.save); setToasts((l) => [...l, { text: `${got.row.name} badge`, pay: got.row.pay, id: Date.now() }]); play('goal'); buzz('good');
   };
   const choose = (p: Power) => {
     const made = grow(g.current.run, p);
@@ -371,6 +380,7 @@ function Play() {
             </View>
           )}
           {!end.fresh && !end.more && save.tasks.map((t) => <TaskRow key={t.k} task={t} />)}
+          {!end.fresh && !end.more && <Near row={nearOf(save)} onPress={() => { play('pick'); setMedals(true); }} />}
           {end.more && <Btn dark label="ONE MORE DROP" color={SUN} onPress={() => { again(g.current.run); setEnd(null); ready(); }} style={s.wide} />}
           {end.day !== null && <Btn dark label="SHARE" color={SUN} onPress={share} style={s.wide} />}
           <Btn label={end.day === null ? 'PLAY AGAIN' : 'PLAY MORE'} onPress={() => start()} style={s.wide} />
@@ -401,13 +411,15 @@ function Play() {
               <Btn small label="POWERS" color="#1782FF" onPress={() => { play('pick'); setBook(true); }} style={{ flex: 1.15 }} />
               <Btn small label="TO-DO" color="#FF7A1A" onPress={() => { play('pick'); setTodo(true); }} style={{ flex: 1 }} />
             </View>
+            <View><Btn small label="BADGES" color="#12A86B" onPress={() => { play('pick'); setMedals(true); }} /><Waiting n={readyIn(save)} /></View>
           </View>
         </>
       )}
       {book && <Book runs={save.runs} found={save.found} picked={picked} onPick={(p) => { play('tick', 0.7); setPicked(p); }} onClose={() => setBook(false)} />}
       {todo && <Todo save={save} day={today} onNudge={() => answer(save.nudge !== 'on')} onClose={() => setTodo(false)} />}
-      {phase === 'home' && !shop && !book && !todo && save.runs > 0 && save.nudge === 'new' && <AskNudge day={today} onYes={() => answer(true)} onNo={() => answer(false)} />}
-      {toasts[0] && phase !== 'drop' && <Toast key={toasts[0].id} text={sayOf(toasts[0].k)} pay={payOf(toasts[0].k)} top={inset.top + 8} />}
+      {phase === 'home' && !shop && !book && !todo && !medals && save.runs > 0 && save.nudge === 'new' && <AskNudge day={today} onYes={() => answer(true)} onNo={() => answer(false)} />}
+      {medals && <Badges rows={rowsOf(save)} bottom={inset.bottom} onTake={claimIt} onClose={() => { play('pick'); setMedals(false); }} />}
+      {toasts[0] && phase !== 'drop' && <Toast key={toasts[0].id} text={toasts[0].text} pay={toasts[0].pay} top={inset.top + 8} />}
       {shop && (
         <ShopSheet save={save} till={till} tried={shop} bottom={inset.bottom} onTry={(id) => { play('tick', 0.7); setShop(id); world.dress(id); }} onTake={take}
           onAll={() => sell(ALL.sku, ALL.name, ALL.usd, ALL.what)} />
