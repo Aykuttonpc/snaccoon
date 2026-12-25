@@ -5,7 +5,7 @@ import { useFonts } from 'expo-font';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, AppState, Easing, Platform, Pressable, Share, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
+import { Animated, AppState, Easing, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SHOP_H, SaleBox, ShopSheet, type Sale } from './src/Shop';
 import { AskNudge, Book, DailyCard, DailyResult, MixReveal, TaskRow, Toast, Todo } from './src/Extras';
@@ -21,6 +21,8 @@ import type { Suit } from './src/raccoon';
 import { addUp, ALL, buy, give, newSave, owns, readSave, type Costume, type Save } from './src/save';
 import { untried, costumeOf, grant, skuOf } from './src/store';
 import { useTill } from './src/useTill';
+import { brag, More } from './src/More';
+import { goodMoment } from './src/review';
 import { Offer } from './src/Offer';
 import { freeTry } from './src/deal';
 import { play, playPop, setSound, startSound } from './src/sound';
@@ -220,6 +222,7 @@ function Play() {
     setRun({ ...r }); setTotal(null);
     if (r.day !== null) { play('goal'); buzz('good'); world.party(200); } else if (!won) { play('lose'); buzz('bad'); }
     go('over');
+    if (won || (r.day === null && r.total > s.best && s.best > 0)) goodMoment(() => now.phase === 'over' && now.run === r);
   };
   const settled = (after: After) => {
     const now = g.current;
@@ -304,7 +307,7 @@ function Play() {
   const share = () => {
     const d = purse.current.daily;
     play('pick');
-    Share.share({ message: shareText(d.day, d.drops, short(d.drops.reduce((a, b) => a + b, 0))) }).catch(() => {});
+    brag(shareText(d.day, d.drops, short(d.drops.reduce((a, b) => a + b, 0))));
   };
   const answer = async (yes: boolean) => {
     const on = yes && await askNudges().catch(() => false), next: Save = { ...purse.current, nudge: on ? 'on' : 'off' };
@@ -392,6 +395,7 @@ function Play() {
           <Btn label={end.day === null ? 'PLAY AGAIN' : 'PLAY MORE'} onPress={() => start()} style={s.wide} />
           <View style={s.pair}>
             <Btn small label="HOME" color="#5B2BFF" onPress={() => { play('pick'); setEnd(null); setLent(null); world.dress(purse.current.suit); g.current.run = newRun(); go('home'); }} style={{ flex: 1 }} />
+            {end.day === null && <Btn small dark label="SHARE" color={SUN} onPress={() => { play('pick'); brag(`🦝🍩 I stole ${short(end.total)} points of snacks in Snaccoon. Beat that.`); }} style={{ flex: 1 }} />}
             <Btn small label="SHOP" color={HOT} onPress={openShop} style={{ flex: 1 }} />
           </View>
         </View>
@@ -402,7 +406,7 @@ function Play() {
           <View style={s.purse}><Coin size={24} /><Text style={s.purseText}>{short(save.coins)}</Text></View>
           {!shop && <Pressable accessibilityRole="button" accessibilityLabel={`Streak: ${save.streak.days}`} onPress={() => { play('pick'); setTodo(true); }} hitSlop={8} style={s.purse}><Flame size={24} /><Text style={s.purseText}>{save.streak.days}</Text></Pressable>}
           {shop ? <Pressable accessibilityRole="button" accessibilityLabel="Close shop" onPress={closeShop} hitSlop={8} style={[s.round, { backgroundColor: '#FF3D5E' }]}><Text style={s.x}>X</Text></Pressable>
-            : <Pressable accessibilityRole="button" accessibilityLabel={sound ? 'Turn sound off' : 'Turn sound on'} onPress={flipSound} hitSlop={8} style={s.round}><Speaker on={sound} /></Pressable>}
+            : <View style={{ flexDirection: 'row', gap: 6 }}><More font={font} look={[s.round, { backgroundColor: HOT }]} onTap={() => play('pick')} /><Pressable accessibilityRole="button" accessibilityLabel={sound ? 'Turn sound off' : 'Turn sound on'} onPress={flipSound} hitSlop={8} style={s.round}><Speaker on={sound} /></Pressable></View>}
         </View>
       )}
       {phase === 'home' && !shop && (
